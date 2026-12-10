@@ -31,7 +31,7 @@ ESM and CommonJS builds are shipped.
 
 ## Prerequisite: a co-located edge
 
-The adapter talks to a `mitrity-gateway` (or `mitrity-mcp-sidecar`) running
+The adapter talks to a `mitrity-edge` (or `mitrity-mcp-sidecar`) running
 next to the agent with an `admission` block:
 
 ```yaml
@@ -61,7 +61,7 @@ import { governedOptions } from "@mitrity/sdk";
 const options = governedOptions({
   gateway: {
     type: "stdio",
-    command: "mitrity-gateway",
+    command: "mitrity-edge",
     args: ["--config", "/etc/mitrity/gateway.yaml"],
   },
   allowedTools: ["Bash", "Read", "Write", "mcp__mitrity"],

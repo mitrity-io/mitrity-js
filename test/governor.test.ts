@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AdmissionClient, AdmissionError, EXEC_CAPABLE_TOOLS, Governor, VERSION, governedOptions } from "../src/index.js";
 import { FakeEdge, allow, deny, held, holdScript } from "./fake-edge.js";
 
-const GATEWAY: McpServerConfig = { type: "stdio", command: "mitrity-gateway", args: ["--config", "/etc/mitrity/gateway.yaml"] };
+const GATEWAY: McpServerConfig = { type: "stdio", command: "mitrity-edge", args: ["--config", "/etc/mitrity/gateway.yaml"] };
 const CONTEXT = { signal: new AbortController().signal };
 
 function hookInput(
