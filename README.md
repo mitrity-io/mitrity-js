@@ -1,9 +1,9 @@
 # @mitrity/sdk
 
 MITRITY governance adapter for TypeScript and JavaScript agents: Claude Agent
-SDK integration for the MITRITY edge (admission API and gateway).
+SDK integration for MITRITY Edge (admission API and MCP).
 
-The MITRITY gateway governs what an agent asks it to do over MCP. It cannot
+MITRITY Edge governs what an agent asks it to do over MCP. It cannot
 see what the agent's *framework* does on its own — the Agent SDK's `Bash`,
 `Write`, `Edit` and `WebFetch`. This package closes that gap: every such call
 is admitted by the co-located edge **before it runs**, with the same policy
@@ -59,7 +59,7 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { governedOptions } from "@mitrity/sdk";
 
 const options = governedOptions({
-  gateway: {
+  edge: {
     type: "stdio",
     command: "mitrity-edge",
     args: ["--config", "/etc/mitrity/gateway.yaml"],
@@ -85,11 +85,13 @@ What `governedOptions()` does:
 - Installs a `SessionStart` hook that attests the runtime's posture
   (`POST /v1/attest`): which tools are hooked, which are not, other MCP
   servers, permission mode, sandbox settings.
-- Pins `mcpServers` to the gateway entry (plus anything you add, which is
+- Pins `mcpServers` to the edge entry (plus anything you add, which is
   reported as ungoverned), sets `strictMcpConfig: true` and
   `settingSources: []` unless you override them. If you load settings files
   without a strict MCP configuration, the servers they may add are reported
-  as `settings:<source>`.
+  as `settings:<source>`. The edge entry is named `mitrity` (`edgeName`
+  changes it), and its tools reach the model as `mcp__<edgeName>__<tool>`,
+  by default `mcp__mitrity__<tool>`.
 - Keeps every other option you pass. Your own hooks run after MITRITY's; a
   deny from any hook wins.
 
@@ -98,7 +100,7 @@ For statistics or the attestation object, build the `Governor` yourself:
 ```ts
 import { Governor } from "@mitrity/sdk";
 
-const governor = new Governor({ gateway });
+const governor = new Governor({ edge });
 const options = governor.options({ allowedTools: ["Bash"] });
 // ...
 console.log(governor.stats);          // admitted / allowed / denied / held / unreachable / routed
@@ -111,8 +113,8 @@ When the agent's policy sets `builtin_exec_routing: governed_shell`, an
 allowed `Bash` comes back with `updated_input` rewriting the command to
 `mitrity-hook exec <ticket>`. The adapter emits it as `updatedInput` with an
 explicit allow, and the framework runs the relay instead of the model's
-command; the gateway executes the judged bytes in its own sandbox. This needs
-the `mitrity-hook` binary on `PATH` and a gateway with `exec.enabled: true`.
+command; the edge executes the judged bytes in its own sandbox. This needs
+the `mitrity-hook` binary on `PATH` and an edge with `exec.enabled: true`.
 
 ### Two approval records per hold
 

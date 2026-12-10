@@ -8,8 +8,17 @@ tag needs a dated `## [X.Y.Z] - YYYY-MM-DD` section (see RELEASING.md).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Changed
 
+- **Breaking:** the options that name the edge are renamed, with no alias for
+  the old names: `gateway` -> `edge`, `gatewayName` -> `edgeName` (the option
+  and the `Governor` property), `DEFAULT_GATEWAY_NAME` -> `DEFAULT_EDGE_NAME`.
+  Passing `gateway` or `gatewayName` now throws a `TypeError` that names the
+  new option.
+- The MCP server name stays `"mitrity"`, so every tool name
+  (`mcp__mitrity__<tool>`) and every allow-list that names one are unchanged.
 - The README, `SECURITY.md` and the source comments link to the public adapter
   contract and admission API pages
   (https://mitrity.com/docs/integrations/adapters and
@@ -31,5 +40,6 @@ tag needs a dated `## [X.Y.Z] - YYYY-MM-DD` section (see RELEASING.md).
 - ESM and CommonJS builds with type declarations, for Node 20 or later.
 - Conformance tests `C1`–`C20` against an in-process fake edge.
 
-[Unreleased]: https://github.com/mitrity-io/mitrity-js/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mitrity-io/mitrity-js/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mitrity-io/mitrity-js/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mitrity-io/mitrity-js/releases/tag/v0.1.0
