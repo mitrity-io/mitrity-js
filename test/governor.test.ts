@@ -8,10 +8,18 @@ import path from "node:path";
 import type { HookCallbackMatcher, HookInput, HookJSONOutput, McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AdmissionClient, AdmissionError, EXEC_CAPABLE_TOOLS, Governor, VERSION, governedOptions } from "../src/index.js";
+import {
+  AdmissionClient,
+  AdmissionError,
+  DEFAULT_EDGE_NAME,
+  EXEC_CAPABLE_TOOLS,
+  Governor,
+  VERSION,
+  governedOptions,
+} from "../src/index.js";
 import { FakeEdge, allow, deny, held, holdScript } from "./fake-edge.js";
 
-const GATEWAY: McpServerConfig = { type: "stdio", command: "mitrity-edge", args: ["--config", "/etc/mitrity/gateway.yaml"] };
+const EDGE: McpServerConfig = { type: "stdio", command: "mitrity-edge", args: ["--config", "/etc/mitrity/gateway.yaml"] };
 const CONTEXT = { signal: new AbortController().signal };
 
 function hookInput(
@@ -62,8 +70,8 @@ afterEach(async () => {
 
 describe("governedOptions", () => {
   it("has the governed shape", () => {
-    const options = governedOptions({ client, gateway: GATEWAY, permissionMode: "default" });
-    expect(options.mcpServers).toEqual({ mitrity: GATEWAY });
+    const options = governedOptions({ client, edge: EDGE, permissionMode: "default" });
+    expect(options.mcpServers).toEqual({ mitrity: EDGE });
     expect(options.strictMcpConfig).toBe(true);
     expect(options.settingSources).toEqual([]);
     expect(options.permissionMode).toBe("default");
@@ -75,15 +83,25 @@ describe("governedOptions", () => {
     expect(options.hooks!.SessionStart).toHaveLength(1);
   });
 
+  it("names the edge entry mitrity unless edgeName says otherwise", () => {
+    expect(DEFAULT_EDGE_NAME).toBe("mitrity");
+    const other: McpServerConfig = { type: "http", url: "https://example.com" };
+    const governor = new Governor({ client, edge: EDGE, edgeName: "governed" });
+    expect(governor.edgeName).toBe("governed");
+    const options = governor.options({ mcpServers: { governed: other, tools: other } });
+    expect(options.mcpServers).toEqual({ governed: EDGE, tools: other });
+    expect(governor.attestation().otherMcpServers).toEqual(["tools"]);
+  });
+
   it("keeps developer hooks after ours", () => {
     const theirs: HookCallbackMatcher = { matcher: "Bash", hooks: [() => Promise.resolve({})] };
-    const options = governedOptions({ client, gateway: GATEWAY, hooks: { PreToolUse: [theirs] } });
+    const options = governedOptions({ client, edge: EDGE, hooks: { PreToolUse: [theirs] } });
     expect(options.hooks!.PreToolUse).toHaveLength(2);
     expect(options.hooks!.PreToolUse![1]).toBe(theirs);
   });
 
   it("a governor builds one options object", () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     expect(() => governor.options()).toThrow();
     expect(() => new Governor({ client }).attestation()).toThrow();
@@ -92,7 +110,7 @@ describe("governedOptions", () => {
 
 describe("PreToolUse", () => {
   it("C7/C13: an allow is silent and the request is verbatim", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY, frameworkVersion: "0.3.278" });
+    const governor = new Governor({ client, edge: EDGE, frameworkVersion: "0.3.278" });
     governor.options();
     const out = await governor.preToolUse(hookInput("Bash", { command: "ls", description: "list", timeout: 5000 }), "toolu_1", CONTEXT);
     expect(out).toEqual({});
@@ -111,14 +129,14 @@ describe("PreToolUse", () => {
   });
 
   it("C13: argument names are not renamed", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     await governor.preToolUse(hookInput("Bash", { commands: ["ls"] }), "toolu_1", CONTEXT);
     expect((edge.admits()[0]!.body as { tool_input: unknown }).tool_input).toEqual({ commands: ["ls"] });
   });
 
   it("C8: a deny is expressed in the framework idiom with the reason verbatim", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     edge.script(deny());
     const out = specific(await governor.preToolUse(hookInput("Bash", { command: "rm -rf /" }), "toolu_1", CONTEXT));
@@ -129,7 +147,7 @@ describe("PreToolUse", () => {
   });
 
   it("C10: a routed allow emits the merged input with an explicit allow", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     edge.script(allow({ updated_input: { command: "mitrity-hook exec met_1" }, routed_to: "governed_shell" }));
     const out = await governor.preToolUse(hookInput("Bash", { command: "rm -rf build", description: "clean" }), "toolu_1", CONTEXT);
@@ -145,7 +163,7 @@ describe("PreToolUse", () => {
 
   it("held after the budget is a deny with a system message", async () => {
     edge.defaultAdmit = held("apr-9");
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     const out = await governor.preToolUse(hookInput("Bash", { command: "x" }), "t", CONTEXT);
     expect(specific(out).permissionDecision).toBe("deny");
@@ -156,7 +174,7 @@ describe("PreToolUse", () => {
 
   it("an unreachable edge is a deny that says so", async () => {
     const nobody = new AdmissionClient({ addr: `unix:${path.join(edge.dir, "nothing.sock")}`, tokenFile: edge.tokenFile, timeoutMs: 300 });
-    const governor = new Governor({ client: nobody, gateway: GATEWAY });
+    const governor = new Governor({ client: nobody, edge: EDGE });
     governor.options();
     const out = specific(await governor.preToolUse(hookInput("Bash", { command: "x" }), "t", CONTEXT));
     expect(out.permissionDecision).toBe("deny");
@@ -165,7 +183,7 @@ describe("PreToolUse", () => {
   });
 
   it("an adapter failure is a deny, not a rejection", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     (client as unknown as { decide: () => Promise<never> }).decide = () => Promise.reject(new Error("boom"));
     const out = specific(await governor.preToolUse(hookInput("Bash", { command: "x" }), "t", CONTEXT));
@@ -174,21 +192,21 @@ describe("PreToolUse", () => {
   });
 
   it("a missing tool name is a deny", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     expect(specific(await governor.preToolUse(hookInput("", { command: "x" }), "t", CONTEXT)).permissionDecision).toBe("deny");
     expect(edge.admits()).toHaveLength(0);
   });
 
   it("C20: MCP tools are never admitted here", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     expect(await governor.preToolUse(hookInput("mcp__mitrity__fs:read_file", { path: "/x" }), "t", CONTEXT)).toEqual({});
     expect(edge.admits()).toHaveLength(0);
   });
 
   it("C16: concurrent calls are independent", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     const outputs = await Promise.all(
       Array.from({ length: 10 }, (_, i) => governor.preToolUse(hookInput("Bash", { command: `echo ${i}` }, { toolUseId: `toolu_${i}` }), `toolu_${i}`, CONTEXT)),
@@ -202,7 +220,7 @@ describe("PreToolUse", () => {
 
 describe("attestation", () => {
   it("C11: attests once per session on SessionStart with every field", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY, frameworkVersion: "0.3.278" });
+    const governor = new Governor({ client, edge: EDGE, frameworkVersion: "0.3.278" });
     governor.options({ sandbox: { enabled: true, allowUnsandboxedCommands: false } });
     await governor.sessionStart(sessionStart(), undefined, CONTEXT);
     await governor.sessionStart(sessionStart(), undefined, CONTEXT);
@@ -225,7 +243,7 @@ describe("attestation", () => {
   });
 
   it("C12: coverage lists are honest", () => {
-    const governor = new Governor({ client, gateway: GATEWAY, hookedTools: ["Bash", "Write"] });
+    const governor = new Governor({ client, edge: EDGE, hookedTools: ["Bash", "Write"] });
     const options = governor.options({
       disallowedTools: ["WebFetch"],
       mcpServers: { other: { type: "http", url: "https://example.com/mcp" } },
@@ -244,27 +262,27 @@ describe("attestation", () => {
   });
 
   it("C12: non-strict with no sources names every source", () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options({ strictMcpConfig: false });
     expect(governor.attestation().otherMcpServers).toEqual(["settings:local", "settings:project", "settings:user"]);
   });
 
   it("C12: the tools option removes tools from both lists", () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     const options = governor.options({ tools: ["Bash", "Read"] });
     expect(options.hooks!.PreToolUse![0]!.matcher).toBe("Bash");
     expect(governor.attestation().hookedTools).toEqual(["Bash"]);
     expect(governor.attestation().unhookedExecTools).toEqual([]);
   });
 
-  it("no gateway means every server is other", () => {
+  it("no edge means every server is other", () => {
     const governor = new Governor({ client });
     governor.options({ mcpServers: { tools: { type: "http", url: "https://example.com" } } });
     expect(governor.attestation().otherMcpServers).toEqual(["tools"]);
   });
 
   it("C18: a permission mode change re-attests", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     await governor.preToolUse(hookInput("Bash", { command: "ls" }), "t1", CONTEXT);
     await governor.preToolUse(hookInput("Bash", { command: "ls" }, { permissionMode: "bypassPermissions" }), "t2", CONTEXT);
@@ -275,7 +293,7 @@ describe("attestation", () => {
   });
 
   it("C18: an unadmitted execution widens unhooked and re-attests", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options({ tools: ["Bash"] });
     await governor.sessionStart(sessionStart(), undefined, CONTEXT);
     expect((edge.attests()[0]!.body as Record<string, unknown>).unhooked_exec_tools).toBeUndefined();
@@ -286,7 +304,7 @@ describe("attestation", () => {
   });
 
   it("PostToolUse of an admitted call is quiet", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     await governor.preToolUse(hookInput("Bash", { command: "ls" }), "toolu_1", CONTEXT);
     expect(await governor.postToolUse(hookInput("Bash", { command: "ls" }, { event: "PostToolUse" }), "toolu_1", CONTEXT)).toEqual({});
@@ -295,7 +313,7 @@ describe("attestation", () => {
   });
 
   it("an attestation failure never blocks a call", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     (client as unknown as { attest: () => Promise<never> }).attest = () => Promise.reject(new AdmissionError("unreachable", "attest down"));
     expect(await governor.preToolUse(hookInput("Bash", { command: "ls" }), "t", CONTEXT)).toEqual({});
@@ -306,7 +324,7 @@ describe("attestation", () => {
 describe("hook budget", () => {
   it("fits the framework budget; the hold budget is what gives", async () => {
     const slow = new AdmissionClient({ addr: edge.addr, tokenFile: edge.tokenFile, timeoutMs: 30_000, holdTimeoutMs: 570_000 });
-    const governor = new Governor({ client: slow, gateway: GATEWAY });
+    const governor = new Governor({ client: slow, edge: EDGE });
     const options = governor.options();
     expect(options.hooks!.PreToolUse![0]!.timeout).toBe(600);
     expect(governor.holdBudgetMs).toBe(600_000 - (5_000 + 30_000 + 5_000 + 30_000));
@@ -318,7 +336,7 @@ describe("hook budget", () => {
   });
 
   it("bounds the reason of an adapter failure", async () => {
-    const governor = new Governor({ client, gateway: GATEWAY });
+    const governor = new Governor({ client, edge: EDGE });
     governor.options();
     (client as unknown as { decide: () => Promise<never> }).decide = () => Promise.reject(new Error("x".repeat(5000)));
     const out = specific(await governor.preToolUse(hookInput("Bash", { command: "x" }), "t", CONTEXT));

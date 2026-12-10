@@ -53,7 +53,7 @@ export {
   type Verdict,
 } from "./types.js";
 export {
-  DEFAULT_GATEWAY_NAME,
+  DEFAULT_EDGE_NAME,
   FRAMEWORK,
   Governor,
   SURFACE,

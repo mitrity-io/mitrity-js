@@ -2,7 +2,7 @@
  * Governed options for the Claude Agent SDK.
  *
  * The SDK's built-in tools (`Bash`, `Write`, `Edit`, `WebFetch`, ...) never produce an MCP call,
- * so the MITRITY gateway never sees them. This module is what does: a `PreToolUse` hook that admits
+ * so the MITRITY edge never sees them. This module is what does: a `PreToolUse` hook that admits
  * each call through the co-located edge's admission API before the SDK runs it, a `PostToolUse`
  * hook that keeps the coverage claim honest, and a `SessionStart` hook that attests the runtime's
  * posture. Every guarantee in the adapter contract is implemented here, and the guarantee
@@ -34,7 +34,7 @@ import { ADAPTER_NAME, EXEC_CAPABLE_TOOLS, type Attestation, type SandboxPosture
 
 export const SURFACE: Surface = "claude_agent_sdk";
 export const FRAMEWORK = "claude-agent-sdk";
-export const DEFAULT_GATEWAY_NAME = "mitrity";
+export const DEFAULT_EDGE_NAME = "mitrity";
 
 const ALL_SETTING_SOURCES: readonly SettingSource[] = ["user", "project", "local"];
 const ADMITTED_MEMORY = 4096;
@@ -59,9 +59,10 @@ export interface GovernorStats {
 export interface GovernorOptions {
   /** The admission client; discovered from the environment when omitted. */
   client?: AdmissionClient;
-  /** The co-located gateway's MCP server config; becomes `mcpServers[gatewayName]`. */
-  gateway?: McpServerConfig;
-  gatewayName?: string;
+  /** The co-located edge's MCP server config; becomes `mcpServers[edgeName]`. */
+  edge?: McpServerConfig;
+  /** The edge entry's name in `mcpServers` (default `"mitrity"`); its tools reach the model as `mcp__<edgeName>__<tool>`. */
+  edgeName?: string;
   /** The built-ins to admit (default: every execution-capable tool). Anything left out is attested as unhooked. */
   hookedTools?: readonly string[];
   /** The Agent SDK version to attest; detected from the installed package when omitted. */
@@ -153,9 +154,9 @@ export class Governor {
   };
 
   readonly client: AdmissionClient;
-  readonly gatewayName: string;
+  readonly edgeName: string;
   readonly frameworkVersion: string | undefined;
-  private readonly gateway: McpServerConfig | undefined;
+  private readonly edge: McpServerConfig | undefined;
   private readonly requestedHooks: readonly string[] | undefined;
   private readonly logger: AdmissionLogger;
   private coverage: Coverage | undefined;
@@ -166,8 +167,8 @@ export class Governor {
 
   constructor(options: GovernorOptions = {}) {
     this.client = options.client ?? new AdmissionClient();
-    this.gateway = options.gateway;
-    this.gatewayName = options.gatewayName ?? DEFAULT_GATEWAY_NAME;
+    this.edge = options.edge;
+    this.edgeName = options.edgeName ?? DEFAULT_EDGE_NAME;
     this.requestedHooks = options.hookedTools;
     this.frameworkVersion = options.frameworkVersion ?? detectFrameworkVersion();
     this.logger = options.logger ?? {};
@@ -176,7 +177,7 @@ export class Governor {
   /**
    * `Options` with MITRITY's hooks and MCP pinning applied. Every override is passed through
    * unchanged except the ones governance has an opinion about: `mcpServers` (merged with the
-   * gateway entry), `hooks` (ours run first; a deny from any hook wins), `strictMcpConfig`
+   * edge entry), `hooks` (ours run first; a deny from any hook wins), `strictMcpConfig`
    * (default `true`) and `settingSources` (default `[]`).
    */
   options(overrides: Options = {}): Options {
@@ -186,13 +187,13 @@ export class Governor {
     const { mcpServers: rawServers, hooks: existingHooks, ...rest } = overrides;
 
     let mcpServers: Record<string, McpServerConfig> = { ...(rawServers ?? {}) };
-    if (this.gateway !== undefined) {
-      // The gateway entry owns its name: an override under the same name would silently replace
+    if (this.edge !== undefined) {
+      // The edge entry owns its name: an override under the same name would silently replace
       // the governed entrance with something else.
-      const others = Object.fromEntries(Object.entries(mcpServers).filter(([name]) => name !== this.gatewayName));
-      mcpServers = { [this.gatewayName]: this.gateway, ...others };
+      const others = Object.fromEntries(Object.entries(mcpServers).filter(([name]) => name !== this.edgeName));
+      mcpServers = { [this.edgeName]: this.edge, ...others };
     }
-    const governedName = this.gateway !== undefined ? this.gatewayName : null;
+    const governedName = this.edge !== undefined ? this.edgeName : null;
     const other = Object.keys(mcpServers).filter((name) => name !== governedName);
 
     const strict = rest.strictMcpConfig ?? true;
@@ -303,7 +304,7 @@ export class Governor {
     try {
       await this.ensureAttested(data);
       if (toolName === "") return deny("MITRITY blocked this action: the hook payload carried no tool_name");
-      // An MCP tool is the gateway's call to judge (or another server's ungoverned one, already
+      // An MCP tool is the edge's call to judge (or another server's ungoverned one, already
       // attested); never admitted twice.
       if (toolName.startsWith("mcp__")) return allow();
       toolInput = isRecord(data.tool_input) ? { ...data.tool_input } : {};
@@ -465,13 +466,13 @@ export class Governor {
 /**
  * Agent SDK `Options` whose built-in tools are admitted by the MITRITY edge.
  *
- * `gateway` is the co-located gateway's MCP server config (usually a stdio entry); it becomes
- * `mcpServers[gatewayName]` and the only governed MCP path. `hookedTools` narrows the admitted
+ * `edge` is the co-located edge's MCP server config (usually a stdio entry); it becomes
+ * `mcpServers[edgeName]` and the only governed MCP path. `hookedTools` narrows the admitted
  * built-ins (default: every execution-capable tool); anything left out is attested as unhooked.
  * Every other parameter is an ordinary `Options` field.
  */
 export function governedOptions(params: GovernedOptionsParams = {}): Options {
-  const { client, gateway, gatewayName, hookedTools, frameworkVersion, logger, ...overrides } = params;
-  const governor = new Governor({ client, gateway, gatewayName, hookedTools, frameworkVersion, logger });
+  const { client, edge, edgeName, hookedTools, frameworkVersion, logger, ...overrides } = params;
+  const governor = new Governor({ client, edge, edgeName, hookedTools, frameworkVersion, logger });
   return governor.options(overrides);
 }

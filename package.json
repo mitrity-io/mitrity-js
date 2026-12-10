@@ -1,7 +1,7 @@
 {
   "name": "@mitrity/sdk",
-  "version": "0.1.0",
-  "description": "MITRITY governance adapter for TypeScript and JavaScript agents: Claude Agent SDK integration for the MITRITY edge (admission API and gateway).",
+  "version": "0.2.0",
+  "description": "MITRITY governance adapter for TypeScript and JavaScript agents: Claude Agent SDK integration for MITRITY Edge (admission API and MCP).",
   "license": "Apache-2.0",
   "author": "MITRITY AB <hello@mitrity.com>",
   "homepage": "https://mitrity.com",
