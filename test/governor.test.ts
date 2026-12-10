@@ -93,6 +93,15 @@ describe("governedOptions", () => {
     expect(governor.attestation().otherMcpServers).toEqual(["tools"]);
   });
 
+  it("refuses the option names from before 0.2.0", () => {
+    const loose = { client, gateway: EDGE } as unknown as Parameters<typeof governedOptions>[0];
+    expect(() => governedOptions(loose)).toThrow("`gateway` is now `edge`");
+    const named = { client, edge: EDGE, gatewayName: "mitrity" } as unknown as Parameters<typeof governedOptions>[0];
+    expect(() => governedOptions(named)).toThrow("`gatewayName` is now `edgeName`");
+    const legacy = { client, gateway: EDGE } as unknown as ConstructorParameters<typeof Governor>[0];
+    expect(() => new Governor(legacy)).toThrow(TypeError);
+  });
+
   it("keeps developer hooks after ours", () => {
     const theirs: HookCallbackMatcher = { matcher: "Bash", hooks: [() => Promise.resolve({})] };
     const options = governedOptions({ client, edge: EDGE, hooks: { PreToolUse: [theirs] } });

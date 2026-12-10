@@ -15,6 +15,8 @@ tag needs a dated `## [X.Y.Z] - YYYY-MM-DD` section (see RELEASING.md).
 - **Breaking:** the options that name the edge are renamed, with no alias for
   the old names: `gateway` -> `edge`, `gatewayName` -> `edgeName` (the option
   and the `Governor` property), `DEFAULT_GATEWAY_NAME` -> `DEFAULT_EDGE_NAME`.
+  Passing `gateway` or `gatewayName` now throws a `TypeError` that names the
+  new option.
 - The MCP server name stays `"mitrity"`, so every tool name
   (`mcp__mitrity__<tool>`) and every allow-list that names one are unchanged.
 - The README, `SECURITY.md` and the source comments link to the public adapter

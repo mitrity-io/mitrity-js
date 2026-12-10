@@ -90,7 +90,8 @@ What `governedOptions()` does:
   `settingSources: []` unless you override them. If you load settings files
   without a strict MCP configuration, the servers they may add are reported
   as `settings:<source>`. The edge entry is named `mitrity` (`edgeName`
-  changes it), so its tools reach the model as `mcp__mitrity__<tool>`.
+  changes it), and its tools reach the model as `mcp__<edgeName>__<tool>`,
+  by default `mcp__mitrity__<tool>`.
 - Keeps every other option you pass. Your own hooks run after MITRITY's; a
   deny from any hook wins.
 

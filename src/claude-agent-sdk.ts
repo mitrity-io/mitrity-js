@@ -70,6 +70,18 @@ export interface GovernorOptions {
   logger?: AdmissionLogger;
 }
 
+// The names these options had before 0.2.0. There is no alias: a caller still passing one would
+// get no edge entry in `mcpServers`, so the old name is refused instead of ignored.
+const RENAMED_OPTIONS: Readonly<Record<string, string>> = { gateway: "edge", gatewayName: "edgeName" };
+
+function refuseRenamedOptions(options: object): void {
+  for (const [old, renamed] of Object.entries(RENAMED_OPTIONS)) {
+    if (Object.prototype.hasOwnProperty.call(options, old)) {
+      throw new TypeError(`MITRITY: the option \`${old}\` is now \`${renamed}\``);
+    }
+  }
+}
+
 /** `governedOptions()` takes the governor's parameters and any Agent SDK `Options` together. */
 export type GovernedOptionsParams = GovernorOptions & Options;
 
@@ -166,6 +178,7 @@ export class Governor {
   private readonly attestInflight = new Set<string>();
 
   constructor(options: GovernorOptions = {}) {
+    refuseRenamedOptions(options);
     this.client = options.client ?? new AdmissionClient();
     this.edge = options.edge;
     this.edgeName = options.edgeName ?? DEFAULT_EDGE_NAME;
@@ -184,6 +197,7 @@ export class Governor {
     if (this.coverage !== undefined) {
       throw new Error("Governor.options() builds one options object; create a new Governor");
     }
+    refuseRenamedOptions(overrides);
     const { mcpServers: rawServers, hooks: existingHooks, ...rest } = overrides;
 
     let mcpServers: Record<string, McpServerConfig> = { ...(rawServers ?? {}) };
